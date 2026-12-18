@@ -1,0 +1,900 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>SAFE-Bot Live Telemetry Dashboard</title>
+    <meta name="claude:search" content="Live dashboard for a SAFE-Bot firefighting robot car in a three-room demo house. Shows fire, gas and short-circuit alerts, a live house map, response timer, sensor charts and an auto demo. Dark control-room style.">
+    <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <style>
+        body { font-family: 'Cairo', sans-serif; }
+        body { padding-top: max(1rem, env(safe-area-inset-top)); }
+        .room { transition: all .3s; }
+        .ltr-num { direction: ltr; unicode-bidi: isolate; }
+    </style>
+</head>
+<body class="bg-slate-900 text-slate-100 min-h-screen p-4 md:p-8 max-w-7xl mx-auto space-y-6">
+
+    <!-- 1. Header -->
+    <header class="flex flex-col md:flex-row justify-between items-center bg-slate-800 p-5 rounded-2xl border border-slate-700 shadow-lg gap-4">
+        <div class="flex items-center gap-4 flex-wrap">
+            <div class="p-3 bg-red-600 rounded-xl text-white font-black text-2xl shadow-lg shadow-red-500/30">🤖</div>
+            <div>
+                <h1 class="text-2xl font-black tracking-wide text-white">SAFE-Bot System</h1>
+                <p class="text-xs text-slate-400">Autonomous Safety &amp; Firefighting Live Mirror</p>
+            </div>
+            <button id="soundToggleBtn" onclick="toggleAlarmSound()" class="text-xs font-bold px-3.5 py-2 rounded-full bg-slate-900 text-emerald-400 border border-slate-700 hover:border-emerald-500/50 transition">
+    🔊 Sound: ON
+</button>
+            <button id="modeBtn" onclick="toggleMode()" class="text-xs font-bold px-3.5 py-2 rounded-full bg-slate-900 text-amber-300 border border-amber-500/40 hover:border-amber-400 transition">🧪 Mode: SIMULATION</button>
+            <button id="langBtn" onclick="toggleLang()" class="text-xs font-bold px-3.5 py-2 rounded-full bg-slate-900 text-sky-300 border border-slate-700 hover:border-sky-400 transition">🌐 العربية</button>
+            <span id="modeHint" class="hidden text-xs text-amber-300 font-bold animate-pulse">ESP32 data is arriving — switch to LIVE mode</span>
+        </div>
+
+        <!-- Connection & Last Update Status -->
+        <div class="flex items-center gap-4 flex-wrap justify-center">
+            <span id="lastSeenText" class="text-xs text-slate-400 bg-slate-900/60 px-3 py-1.5 rounded-full border border-slate-700/80">
+                Last update: Waiting for data
+            </span>
+            <div class="flex items-center gap-2.5 bg-slate-900/70 px-4 py-2 rounded-full border border-slate-700">
+                <span class="relative flex h-3 w-3">
+                    <span id="pingDot" class="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
+                    <span id="statusDot" class="relative inline-flex rounded-full h-3 w-3 bg-amber-500"></span>
+                </span>
+                <span id="connectionStatusText" class="text-sm font-bold text-amber-400">Standby / Simulated</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- 2. Main Hazard Cards Grid -->
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+
+        <!-- Gas Card -->
+        <div id="gasCard" class="bg-slate-800 p-6 rounded-2xl border border-slate-700 shadow-md transition-all duration-300 hover:border-emerald-500">
+            <div class="flex justify-between items-center mb-4">
+                <span class="text-2xl font-extrabold text-amber-300">GAS 💨</span>
+                <span id="gasBadge" class="bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 px-3 py-1 rounded-full text-xs font-bold">Safe</span>
+            </div>
+            <h2 class="text-lg font-bold text-slate-200">Gas Leakage Zone</h2>
+            <div class="bg-slate-900 p-4 rounded-xl border border-slate-700 mt-3 flex items-baseline justify-between">
+                <span class="text-xs text-slate-400">Gas Level (MQ-2)</span>
+                <span id="gasValue" class="text-2xl font-black text-white ltr-num">120 PPM</span>
+            </div>
+        </div>
+
+        <!-- Fire Card -->
+        <div id="fireCard" class="bg-slate-800 p-6 rounded-2xl border border-slate-700 shadow-md transition-all duration-300 hover:border-emerald-500">
+            <div class="flex justify-between items-center mb-4">
+                <span class="text-2xl font-extrabold text-red-400">FIRE 🔥</span>
+                <span id="fireBadge" class="bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 px-3 py-1 rounded-full text-xs font-bold">Safe</span>
+            </div>
+            <h2 class="text-lg font-bold text-slate-200">Direct Fire Zone</h2>
+            <div class="bg-slate-900 p-4 rounded-xl border border-slate-700 mt-3 flex items-baseline justify-between">
+                <span class="text-xs text-slate-400">Flame Sensor</span>
+                <span id="fireValue" class="text-2xl font-black text-white">NO FLAME</span>
+            </div>
+        </div>
+
+        <!-- Electricity Card -->
+        <div id="elecCard" class="bg-slate-800 p-6 rounded-2xl border border-slate-700 shadow-md transition-all duration-300 hover:border-emerald-500">
+            <div class="flex justify-between items-center mb-4">
+                <span class="text-2xl font-extrabold text-yellow-300">ELECTRICITY ⚡</span>
+                <span id="elecBadge" class="bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 px-3 py-1 rounded-full text-xs font-bold">Normal</span>
+            </div>
+            <h2 class="text-lg font-bold text-slate-200">Short Circuit Zone</h2>
+            <div class="bg-slate-900 p-4 rounded-xl border border-slate-700 mt-3 flex items-baseline justify-between">
+                <span class="text-xs text-slate-400">Electrical Load</span>
+                <span id="elecValue" class="text-2xl font-black text-white ltr-num">0.45 A</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- House Map + Response Timer -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div class="lg:col-span-2 bg-slate-800 p-6 rounded-2xl border border-slate-700 shadow-md">
+            <h2 class="text-xl font-bold flex items-center gap-2"><span>🏠</span> Live House Map</h2>
+            <svg id="houseMap" viewBox="0 0 600 230" class="w-full mt-3" style="direction:ltr">
+                <rect id="room-FIRE_ZONE" class="room" x="10" y="10" width="180" height="140" rx="10" fill="#0f172a" stroke="#334155" stroke-width="2"/>
+                <rect id="room-GAS_ZONE" class="room" x="210" y="10" width="180" height="140" rx="10" fill="#0f172a" stroke="#334155" stroke-width="2"/>
+                <rect id="room-SHORT_CIRCUIT_ZONE" class="room" x="410" y="10" width="180" height="140" rx="10" fill="#0f172a" stroke="#334155" stroke-width="2"/>
+                <rect id="room-STANDBY_HUB" x="10" y="165" width="580" height="55" rx="10" fill="#0f172a" stroke="#1e40af" stroke-width="2" stroke-dasharray="6 4"/>
+                <g fill="#cbd5e1" font-size="14" font-weight="700" text-anchor="middle">
+                    <text x="100" y="32">🔥 Room 1 · Fire</text>
+                    <text x="300" y="32">💨 Room 2 · Gas</text>
+                    <text x="500" y="32">⚡ Room 3 · Electric</text>
+                    <text x="300" y="215" fill="#60a5fa" font-size="12">Track / Standby Hub</text>
+                </g>
+                <g id="robotDot" style="transform:translate(300px,190px);transition:transform 1.2s ease">
+                    <circle r="16" fill="#2563eb" stroke="#93c5fd" stroke-width="2"/>
+                    <text y="6" text-anchor="middle" font-size="16">🤖</text>
+                </g>
+            </svg>
+        </div>
+        <div class="bg-slate-800 p-6 rounded-2xl border border-slate-700 shadow-md flex flex-col justify-center gap-3">
+            <h2 class="text-xl font-bold flex items-center gap-2"><span>⏱️</span> Response Time</h2>
+            <div id="responseTimer" class="text-6xl font-black text-emerald-400 ltr-num">0.0 s</div>
+            <p id="responseNote" class="text-xs text-slate-400">No active hazard</p>
+        </div>
+    </div>
+
+    <!-- Live Charts -->
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div class="bg-slate-800 p-5 rounded-2xl border border-slate-700 shadow-md">
+            <h3 class="text-sm font-bold text-amber-300 mb-2">Gas level (PPM) · warn 300 · danger 400</h3>
+            <canvas id="gasChart" height="130" class="w-full"></canvas>
+        </div>
+        <div class="bg-slate-800 p-5 rounded-2xl border border-slate-700 shadow-md">
+            <h3 class="text-sm font-bold text-yellow-300 mb-2">Current (A) · warn 3 · danger 5</h3>
+            <canvas id="ampChart" height="130" class="w-full"></canvas>
+        </div>
+    </div>
+
+    <!-- Stats -->
+    <div class="grid grid-cols-2 md:grid-cols-5 gap-4">
+        <div class="bg-slate-800 p-4 rounded-2xl border border-slate-700 shadow-md text-center"><div class="text-xs text-slate-400">Total Alerts</div><div id="stTotal" class="text-3xl font-black text-white ltr-num mt-1">0</div></div>
+        <div class="bg-slate-800 p-4 rounded-2xl border border-slate-700 shadow-md text-center"><div class="text-xs text-slate-400">Fire Alerts</div><div id="stFire" class="text-3xl font-black text-red-400 ltr-num mt-1">0</div></div>
+        <div class="bg-slate-800 p-4 rounded-2xl border border-slate-700 shadow-md text-center"><div class="text-xs text-slate-400">Gas Alerts</div><div id="stGas" class="text-3xl font-black text-amber-300 ltr-num mt-1">0</div></div>
+        <div class="bg-slate-800 p-4 rounded-2xl border border-slate-700 shadow-md text-center"><div class="text-xs text-slate-400">Electric Alerts</div><div id="stElec" class="text-3xl font-black text-yellow-300 ltr-num mt-1">0</div></div>
+        <div class="bg-slate-800 p-4 rounded-2xl border border-slate-700 shadow-md text-center"><div class="text-xs text-slate-400">Avg Response</div><div id="stAvg" class="text-3xl font-black text-emerald-400 ltr-num mt-1">—</div></div>
+    </div>
+
+    <!-- 3. Robot Live State, Actuators & Simulation Controls -->
+    <div class="bg-slate-800 p-6 rounded-2xl border border-slate-700 shadow-md space-y-5">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-2">
+            <h2 class="text-xl font-bold flex items-center gap-2">
+                <span>📍</span> Robot Live Status &amp; Actuators
+            </h2>
+            <span id="activeZoneBadge" class="text-xs font-bold px-3 py-1 rounded-full bg-slate-900 text-slate-300 border border-slate-700 self-start md:self-auto">
+                Active Zone: STANDBY_HUB
+            </span>
+        </div>
+
+        <div class="flex flex-col lg:flex-row items-stretch lg:items-center justify-between bg-slate-900 p-5 rounded-xl border border-slate-700 gap-4">
+            <div class="space-y-1">
+                <span class="text-xs text-slate-400 block">CURRENT ROBOT STATE &amp; ACTION</span>
+                <h3 id="robotAction" class="text-xl font-extrabold text-blue-400">STANDBY POSITION</h3>
+            </div>
+
+            <!-- Simulation Buttons (For testing before/during demo) -->
+            <div id="drillButtons" class="flex gap-2 flex-wrap">
+                <button onclick="simulateScenario('warn')" class="bg-amber-500/10 hover:bg-amber-500 border border-amber-400/60 text-amber-200 hover:text-slate-900 px-4 py-2 rounded-xl text-xs font-bold transition">⚠ WARNING DRILL</button>
+                <button onclick="simulateScenario('fire')" class="bg-red-600/20 hover:bg-red-600 border border-red-500 text-red-200 hover:text-white px-4 py-2 rounded-xl text-xs font-bold transition">FIRE DRILL</button>
+                <button onclick="simulateScenario('gas')" class="bg-amber-600/20 hover:bg-amber-600 border border-amber-500 text-amber-200 hover:text-white px-4 py-2 rounded-xl text-xs font-bold transition">GAS DRILL</button>
+                <button onclick="simulateScenario('elec')" class="bg-yellow-600/20 hover:bg-yellow-600 border border-yellow-500 text-yellow-200 hover:text-white px-4 py-2 rounded-xl text-xs font-bold transition">ELEC DRILL</button>
+                <button onclick="runAutoDemo()" class="bg-blue-600/20 hover:bg-blue-600 border border-blue-500 text-blue-200 hover:text-white px-4 py-2 rounded-xl text-xs font-bold transition">▶ AUTO DEMO</button>
+                <button onclick="stopDemo();simulateScenario('standby')" class="bg-slate-700 hover:bg-slate-600 text-slate-200 px-4 py-2 rounded-xl text-xs font-bold transition">RESET / STANDBY</button>
+            </div>
+        </div>
+
+        <!-- Actuators Strip -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div class="bg-slate-900/80 p-4 rounded-xl border border-slate-700 flex items-center justify-between">
+                <span class="text-sm font-bold text-slate-300">💧 Water Pump</span>
+                <span id="pumpState" class="text-xs font-extrabold px-3 py-1 rounded-full bg-slate-800 text-slate-400 border border-slate-700">OFF</span>
+            </div>
+            <div class="bg-slate-900/80 p-4 rounded-xl border border-slate-700 flex items-center justify-between">
+                <span class="text-sm font-bold text-slate-300">🌀 Exhaust Fan</span>
+                <span id="fanState" class="text-xs font-extrabold px-3 py-1 rounded-full bg-slate-800 text-slate-400 border border-slate-700">OFF</span>
+            </div>
+            <div class="bg-slate-900/80 p-4 rounded-xl border border-slate-700 flex items-center justify-between">
+                <span class="text-sm font-bold text-slate-300">🔌 Power Relay</span>
+                <span id="relayState" class="text-xs font-extrabold px-3 py-1 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">CLOSED (ON)</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- 4. Alerts History Table -->
+    <div class="bg-slate-800 p-6 rounded-2xl border border-slate-700 shadow-md">
+        <div class="flex items-center justify-between mb-4">
+            <h2 class="text-xl font-bold flex items-center gap-2">
+                <span>📜</span> Alerts &amp; State History
+            </h2>
+            <button onclick="exportCsv()" class="ms-auto me-2 text-xs text-emerald-300 hover:text-white bg-slate-900 px-3 py-1.5 rounded-lg border border-slate-700 transition">⬇ Export CSV</button>
+            <button onclick="clearLogs()" class="text-xs text-slate-400 hover:text-white bg-slate-900 px-3 py-1.5 rounded-lg border border-slate-700 transition">
+                clear history
+            </button>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="w-full text-right text-sm text-slate-300">
+                <thead class="bg-slate-900 text-slate-400 text-xs uppercase border-b border-slate-700">
+                    <tr>
+                        <th class="p-3">TIME</th>
+                        <th class="p-3">ZONE</th>
+                        <th class="p-3">TYPE</th>
+                        <th class="p-3">ACTION</th>
+                        <th class="p-3">STATUS</th>
+                    </tr>
+                </thead>
+                <tbody id="logTableBody" class="divide-y divide-slate-700/50">
+                    <tr>
+                        <td class="p-3 text-slate-500 ltr-num">--:--:--</td>
+                        <td class="p-3 text-slate-400">STANDBY_HUB</td>
+                        <td class="p-3 font-semibold text-slate-300">System Init</td>
+                        <td class="p-3">Monitoring smart home environment</td>
+                        <td class="p-3"><span class="bg-emerald-500/10 text-emerald-400 px-2 py-0.5 rounded text-xs font-bold">Standby</span></td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- QR -->
+    <div class="bg-slate-800 p-6 rounded-2xl border border-slate-700 shadow-md flex flex-col sm:flex-row items-center gap-6">
+        <div id="qrBox" class="bg-white p-2 rounded-xl w-36 h-36 flex items-center justify-center shrink-0"></div>
+        <div class="space-y-2 flex-1 w-full">
+            <h2 class="text-xl font-bold">📱 Open on your phone</h2>
+            <p class="text-xs text-slate-400">Scan to open this dashboard. The page must be hosted online (or on the same Wi-Fi) for phones to reach it.</p>
+            <input id="qrUrl" placeholder="https://your-site.example/dashboard.html" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-200" style="direction:ltr">
+        </div>
+    </div>
+
+    <script>
+// إعدادات مراقبة الاتصال بالـ ESP32
+const TELEMETRY_TIMEOUT_MS = 6000; // لو مرّ 6 ثواني بدون إشارة من ESP32 يُعتبر Offline
+let lastTelemetryTime = null;
+let lastSignature = "";
+
+// آخر حالة معروفة للنظام
+let currentSystemState = {
+    robotState: "STANDBY",
+    zone: "STANDBY_HUB",
+    sensors: {
+        gasPpm: 120,
+        flameDetected: false,
+        currentAmp: 0.45
+    },
+    actuators: {
+        waterPump: false,
+        exhaustFan: false,
+        relayTripped: false
+    }
+};
+
+// إضافة سجل جديد في جدول الأحداث
+function addLogEntry(zone, type, action, statusClass, statusText) {
+    const tableBody = document.getElementById("logTableBody");
+    if (!tableBody) return;
+
+    const now = new Date().toLocaleTimeString([], { hour12: true });
+    const row = document.createElement("tr");
+    row.className = "hover:bg-slate-700/30 transition";
+    row.innerHTML = `
+        <td class="p-3 text-slate-400 ltr-num">${now}</td>
+        <td class="p-3 font-mono text-xs text-slate-300">${zone}</td>
+        <td class="p-3 font-bold text-white">${type}</td>
+        <td class="p-3">${action}</td>
+        <td class="p-3"><span class="${statusClass} px-2 py-0.5 rounded text-xs font-bold">${statusText}</span></td>
+    `;
+    tableBody.insertBefore(row, tableBody.firstChild);
+    logData.unshift({ time: now, zone, type, action, status: statusText });
+}
+
+function clearLogs() {
+    const tableBody = document.getElementById("logTableBody");
+    if (tableBody) tableBody.innerHTML = "";
+    logData.length = 0;
+}
+let isAlarmEnabled = true; // Enabled by default, can be muted via button
+let alarmIntervalId = null;
+let audioCtx = null;
+
+function getAudioContext() {
+    if (!audioCtx) {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (AudioContextClass) {
+            audioCtx = new AudioContextClass();
+        }
+    }
+    if (audioCtx && audioCtx.state === "suspended") {
+        audioCtx.resume().catch(() => {});
+    }
+    return audioCtx;
+}
+
+// Generate a short alarm beep pulse
+// Generate a stronger dual-tone alarm pulse
+// Fire alarm pattern: 3 sharp rapid pulses per cycle
+function playBeepTone() {
+    if (!isAlarmEnabled) return;
+    const ctx = getAudioContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const pulseCount = 3;
+    const pulseDuration = 0.09; // طول كل نبضة
+    const pulseGap = 0.15;      // المسافة بين كل نبضة والتانية
+
+    for (let i = 0; i < pulseCount; i++) {
+        const startTime = now + i * pulseGap;
+        const endTime = startTime + pulseDuration;
+
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+
+        // موجة مربعة حادة تشبه أجهزة إنذار الحريق
+        osc.type = "square";
+        osc.frequency.setValueAtTime(1450, startTime);
+        osc.frequency.setValueAtTime(1180, startTime + pulseDuration * 0.5);
+
+        gain.gain.setValueAtTime(0.001, startTime);
+        gain.gain.exponentialRampToValueAtTime(0.24, startTime + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.001, endTime);
+
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+
+        osc.start(startTime);
+        osc.stop(endTime + 0.01);
+    }
+}
+
+function startAlarmLoop() {
+    if (!isAlarmEnabled || alarmIntervalId !== null) return;
+    playBeepTone();
+    alarmIntervalId = setInterval(() => {
+        if (isAlarmEnabled) {
+            playBeepTone();
+        }
+    }, 900);
+}
+
+function stopAlarmLoop() {
+    if (alarmIntervalId !== null) {
+        clearInterval(alarmIntervalId);
+        alarmIntervalId = null;
+    }
+}
+
+function toggleAlarmSound() {
+    isAlarmEnabled = !isAlarmEnabled;
+    const btn = document.getElementById("soundToggleBtn");
+
+    if (isAlarmEnabled) {
+        getAudioContext();
+        btn.innerText = "🔊 Sound: ON";
+        btn.className = "text-xs font-bold px-3.5 py-2 rounded-full bg-slate-900 text-emerald-400 border border-slate-700 hover:border-emerald-500/50 transition";
+        if (hasCurrentHazard()) {
+            startAlarmLoop();
+        }
+    } else {
+        stopAlarmLoop();
+        btn.innerText = "🔇 Sound: Muted";
+        btn.className = "text-xs font-bold px-3.5 py-2 rounded-full bg-slate-900 text-slate-400 border border-slate-700 hover:border-slate-500 transition";
+    }
+}
+
+function hasCurrentHazard() {
+    const { sensors, actuators } = currentSystemState;
+    return Boolean(
+        sensors.flameDetected ||
+        sensors.gasPpm >= 400 ||
+        actuators.relayTripped ||
+        sensors.currentAmp >= 5.0
+    );
+}
+
+// تحديث بطاقات الحساسات والمشغلات وحالة الروبوت بناءً على حالة حية أو محاكاة
+function renderSystemState(state, options = { isLiveTelemetry: false, recordLog: true }) {
+    currentSystemState = {
+        robotState: state.robotState || "STANDBY",
+        zone: state.zone || "STANDBY_HUB",
+        sensors: {
+            gasPpm: state.sensors?.gasPpm ?? 120,
+            flameDetected: Boolean(state.sensors?.flameDetected),
+            currentAmp: state.sensors?.currentAmp ?? 0.45
+        },
+        actuators: {
+            waterPump: Boolean(state.actuators?.waterPump),
+            exhaustFan: Boolean(state.actuators?.exhaustFan),
+            relayTripped: Boolean(state.actuators?.relayTripped)
+        }
+        
+    };
+
+    const { robotState, zone, sensors, actuators } = currentSystemState;
+
+    // 1. تحديث بطاقة الغاز
+    const gasDanger = sensors.gasPpm >= 400;
+    const gasCard = document.getElementById("gasCard");
+    const gasBadge = document.getElementById("gasBadge");
+    const gasValue = document.getElementById("gasValue");
+
+    gasValue.innerText = `${sensors.gasPpm} PPM`;
+    if (gasDanger) {
+        gasCard.className = "bg-amber-900/30 p-6 rounded-2xl border-2 border-amber-500 shadow-amber-500/20 shadow-xl transition-all";
+        gasBadge.className = "bg-amber-500 text-slate-950 px-3 py-1 rounded-full text-xs font-extrabold animate-pulse";
+        gasBadge.innerText = "Gas Leak!";
+        gasValue.className = "text-2xl font-black text-amber-400 ltr-num";
+    } else {
+        gasCard.className = "bg-slate-800 p-6 rounded-2xl border border-slate-700 shadow-md transition-all duration-300 hover:border-emerald-500";
+        gasBadge.className = "bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 px-3 py-1 rounded-full text-xs font-bold";
+        gasBadge.innerText = "Safe";
+        gasValue.className = "text-2xl font-black text-white ltr-num";
+    }
+
+    // 2. تحديث بطاقة الحريق
+    const fireCard = document.getElementById("fireCard");
+    const fireBadge = document.getElementById("fireBadge");
+    const fireValue = document.getElementById("fireValue");
+
+    if (sensors.flameDetected) {
+        fireCard.className = "bg-red-900/30 p-6 rounded-2xl border-2 border-red-500 shadow-red-500/20 shadow-xl transition-all";
+        fireBadge.className = "bg-red-500 text-white px-3 py-1 rounded-full text-xs font-extrabold animate-pulse";
+        fireBadge.innerText = "Fire Hazard!";
+        fireValue.innerText = "FLAME DETECTED";
+        fireValue.className = "text-2xl font-black text-red-400";
+    } else {
+        fireCard.className = "bg-slate-800 p-6 rounded-2xl border border-slate-700 shadow-md transition-all duration-300 hover:border-emerald-500";
+        fireBadge.className = "bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 px-3 py-1 rounded-full text-xs font-bold";
+        fireBadge.innerText = "Safe";
+        fireValue.innerText = "NO FLAME";
+        fireValue.className = "text-2xl font-black text-white";
+    }
+
+    // 3. تحديث بطاقة الكهرباء
+    const elecDanger = actuators.relayTripped || sensors.currentAmp >= 5.0;
+    const elecCard = document.getElementById("elecCard");
+    const elecBadge = document.getElementById("elecBadge");
+    const elecValue = document.getElementById("elecValue");
+
+    elecValue.innerText = `${Number(sensors.currentAmp).toFixed(2)} A`;
+    if (elecDanger) {
+        elecCard.className = "bg-yellow-900/30 p-6 rounded-2xl border-2 border-yellow-500 shadow-yellow-500/20 shadow-xl transition-all";
+        elecBadge.className = "bg-yellow-500 text-slate-950 px-3 py-1 rounded-full text-xs font-extrabold animate-pulse";
+        elecBadge.innerText = "Short Circuit!";
+        elecValue.className = "text-2xl font-black text-yellow-400 ltr-num";
+    } else {
+        elecCard.className = "bg-slate-800 p-6 rounded-2xl border border-slate-700 shadow-md transition-all duration-300 hover:border-emerald-500";
+        elecBadge.className = "bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 px-3 py-1 rounded-full text-xs font-bold";
+        elecBadge.innerText = "Normal";
+        elecValue.className = "text-2xl font-black text-white ltr-num";
+    }
+
+    // 4. تحديث حالة المشغلات
+    const pumpEl = document.getElementById("pumpState");
+    pumpEl.innerText = actuators.waterPump ? "ACTIVE (ON)" : "OFF";
+    pumpEl.className = actuators.waterPump
+        ? "text-xs font-extrabold px-3 py-1 rounded-full bg-red-500/20 text-red-300 border border-red-500/40 animate-pulse"
+        : "text-xs font-extrabold px-3 py-1 rounded-full bg-slate-800 text-slate-400 border border-slate-700";
+
+    const fanEl = document.getElementById("fanState");
+    fanEl.innerText = actuators.exhaustFan ? "ACTIVE (ON)" : "OFF";
+    fanEl.className = actuators.exhaustFan
+        ? "text-xs font-extrabold px-3 py-1 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 animate-pulse"
+        : "text-xs font-extrabold px-3 py-1 rounded-full bg-slate-800 text-slate-400 border border-slate-700";
+
+    const relayEl = document.getElementById("relayState");
+    relayEl.innerText = actuators.relayTripped ? "TRIPPED (CUT)" : "CLOSED (ON)";
+    relayEl.className = actuators.relayTripped
+        ? "text-xs font-extrabold px-3 py-1 rounded-full bg-yellow-500/20 text-yellow-300 border border-yellow-500/40 animate-pulse"
+        : "text-xs font-extrabold px-3 py-1 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/30";
+    
+    //ايقاف او تشغيل الانذار..
+
+        if (gasDanger || sensors.flameDetected || elecDanger) {
+        startAlarmLoop();
+    } else {
+        stopAlarmLoop();
+    }
+
+    // 5. تحديث حالة الروبوت والمنطقة
+    document.getElementById("activeZoneBadge").innerText = `Active Zone: ${zone}`;
+    const actionEl = document.getElementById("robotAction");
+
+    const stateMap = {
+        STANDBY: {
+            text: "STANDBY POSITION — Monitoring smart home sensors",
+            cls: "text-xl font-extrabold text-blue-400"
+        },
+        NAVIGATING: {
+            text: `NAVIGATING TO ${zone} — Robot moving along track 🚨`,
+            cls: "text-xl font-extrabold text-cyan-300 animate-pulse"
+        },
+        MITIGATING: {
+            text: `MITIGATING AT ${zone} — Activating safety countermeasure`,
+            cls: "text-xl font-extrabold text-amber-300 animate-pulse"
+        },
+        RESOLVED: {
+            text: `RESOLVED AT ${zone} — Returning to standby position ✅`,
+            cls: "text-xl font-extrabold text-emerald-400"
+        }
+    };
+
+    const chosenState = stateMap[robotState] || stateMap.STANDBY;
+    actionEl.innerText = chosenState.text;
+    actionEl.className = chosenState.cls;
+
+    // 6. تحديث مؤشر الاتصال لو الإشارة قادمة من ESP32
+    if (options.isLiveTelemetry) {
+        lastTelemetryTime = Date.now();
+        updateConnectionBadge(true);
+    }
+
+    applyWarnings();
+    updateMap();
+    updateTimer();
+    updateStats();
+
+    // 7. تسجيل الحدث عند تغير الحالة فقط لمنع تكرار الصفوف كل ثانية
+    const signature = `${robotState}|${zone}|${gasDanger}|${sensors.flameDetected}|${elecDanger}|${actuators.waterPump}|${actuators.exhaustFan}|${actuators.relayTripped}`;
+    if (options.recordLog && signature !== lastSignature) {
+        lastSignature = signature;
+
+        let hazardType = "Monitoring";
+        let actionDesc = "Robot stationed at central hub";
+        let badgeStyle = "bg-blue-500/10 text-blue-300 border border-blue-500/30";
+        let statusLabel = robotState;
+
+        if (sensors.flameDetected) {
+            hazardType = "🔥 Direct Fire";
+            actionDesc = actuators.waterPump ? "Water pump active extinguishing fire" : "Moving to fire zone";
+            badgeStyle = "bg-red-500 text-white";
+            statusLabel = robotState;
+        } else if (gasDanger) {
+            hazardType = "💨 Gas Leak";
+            actionDesc = actuators.exhaustFan ? "Exhaust fan active dispersing gas" : "Moving to gas zone";
+            badgeStyle = "bg-amber-500 text-slate-950";
+            statusLabel = robotState;
+        } else if (elecDanger) {
+            hazardType = "⚡ Short Circuit";
+            actionDesc = actuators.relayTripped ? "Power cut off via Relay Module" : "High current detected";
+            badgeStyle = "bg-yellow-500 text-slate-950";
+            statusLabel = actuators.relayTripped ? "Power Cut" : robotState;
+        } else if (robotState === "RESOLVED") {
+            hazardType = "✅ Resolved";
+            actionDesc = "Hazard cleared; returning to standby";
+            badgeStyle = "bg-emerald-500/10 text-emerald-400 border border-emerald-500/30";
+            statusLabel = "Resolved";
+        } else {
+            badgeStyle = "bg-emerald-500/10 text-emerald-400 border border-emerald-500/30";
+            statusLabel = "Standby";
+        }
+
+        addLogEntry(zone, hazardType, actionDesc, badgeStyle, statusLabel);
+    }
+}
+
+// الدالة الرئيسية اللي هيستدعيها كود الربط مع ESP32 (WebSocket / Firebase / HTTP polling)
+function onEsp32TelemetryReceived(payload) {
+    lastTelemetryTime = Date.now();
+    updateConnectionBadge(true);
+    if (!isLiveMode) { document.getElementById("modeHint").classList.remove("hidden"); return; }
+    renderSystemState(payload, { isLiveTelemetry: true, recordLog: true });
+}
+
+// محاكاة سيناريوهات للتجربة قبل أو أثناء العرض
+function simulateScenario(type) {
+    if (isLiveMode) return;
+    if (type === "fire") {
+        renderSystemState({
+            robotState: "MITIGATING",
+            zone: "FIRE_ZONE",
+            sensors: { gasPpm: 120, flameDetected: true, currentAmp: 0.45 },
+            actuators: { waterPump: true, exhaustFan: false, relayTripped: false }
+        }, { isLiveTelemetry: false, recordLog: true });
+    } else if (type === "gas") {
+        renderSystemState({
+            robotState: "MITIGATING",
+            zone: "GAS_ZONE",
+            sensors: { gasPpm: 850, flameDetected: false, currentAmp: 0.45 },
+            actuators: { waterPump: false, exhaustFan: true, relayTripped: false }
+        }, { isLiveTelemetry: false, recordLog: true });
+    } else if (type === "warn") {
+        renderSystemState({
+            robotState: "STANDBY", zone: "STANDBY_HUB",
+            sensors: { gasPpm: 340, flameDetected: false, currentAmp: 3.6 },
+            actuators: { waterPump: false, exhaustFan: false, relayTripped: false }
+        }, { isLiveTelemetry: false, recordLog: true });
+    } else if (type === "elec") {
+        renderSystemState({
+            robotState: "MITIGATING",
+            zone: "SHORT_CIRCUIT_ZONE",
+            sensors: { gasPpm: 120, flameDetected: false, currentAmp: 14.2 },
+            actuators: { waterPump: false, exhaustFan: false, relayTripped: true }
+        }, { isLiveTelemetry: false, recordLog: true });
+    } else {
+        renderSystemState({
+            robotState: "STANDBY",
+            zone: "STANDBY_HUB",
+            sensors: { gasPpm: 120, flameDetected: false, currentAmp: 0.45 },
+            actuators: { waterPump: false, exhaustFan: false, relayTripped: false }
+        }, { isLiveTelemetry: false, recordLog: true });
+    }
+}
+
+function updateConnectionBadge(isOnline) {
+    const pingDot = document.getElementById("pingDot");
+    const statusDot = document.getElementById("statusDot");
+    const statusText = document.getElementById("connectionStatusText");
+    const lastSeenText = document.getElementById("lastSeenText");
+
+    if (lastTelemetryTime) {
+        lastSeenText.innerText = `Last update: ${new Date(lastTelemetryTime).toLocaleTimeString()}`;
+    }
+
+    if (isOnline) {
+        pingDot.className = "animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75";
+        statusDot.className = "relative inline-flex rounded-full h-3 w-3 bg-emerald-500";
+        statusText.className = "text-sm font-bold text-emerald-400";
+        statusText.innerText = "ESP32 Online";
+    } else if (lastTelemetryTime !== null) {
+        pingDot.className = "hidden";
+        statusDot.className = "relative inline-flex rounded-full h-3 w-3 bg-rose-500";
+        statusText.className = "text-sm font-bold text-rose-400";
+        statusText.innerText = "ESP32 Offline";
+    }
+}
+
+// فحص دوري لمعرفة إذا انقطع اتصال الـ ESP32
+setInterval(() => {
+    if (lastTelemetryTime !== null) {
+        const elapsed = Date.now() - lastTelemetryTime;
+        updateConnectionBadge(elapsed <= TELEMETRY_TIMEOUT_MS);
+    }
+}, 1000);
+
+// بدء التشغيل على وضع الاستعداد
+document.addEventListener("DOMContentLoaded", () => {
+    renderSystemState(currentSystemState, { isLiveTelemetry: false, recordLog: false });
+});
+
+// ===== House map =====
+const ZONE_POS = { STANDBY_HUB: [300,190], FIRE_ZONE: [100,95], GAS_ZONE: [300,95], SHORT_CIRCUIT_ZONE: [500,95] };
+const ROOM_COLORS = { FIRE_ZONE: "#ef4444", GAS_ZONE: "#f59e0b", SHORT_CIRCUIT_ZONE: "#eab308" };
+function updateMap() {
+    const { zone, sensors, actuators } = currentSystemState;
+    const p = ZONE_POS[zone] || ZONE_POS.STANDBY_HUB;
+    const robot = document.getElementById("robotDot");
+    if (robot) robot.style.transform = `translate(${p[0]}px,${p[1] + (zone === "STANDBY_HUB" ? 0 : 20)}px)`;
+    const active = {
+        FIRE_ZONE: sensors.flameDetected,
+        GAS_ZONE: sensors.gasPpm >= 400,
+        SHORT_CIRCUIT_ZONE: actuators.relayTripped || sensors.currentAmp >= 5
+    };
+    Object.keys(ROOM_COLORS).forEach(id => {
+        const r = document.getElementById("room-" + id);
+        if (!r) return;
+        r.setAttribute("fill", active[id] ? ROOM_COLORS[id] + "33" : "#0f172a");
+        r.setAttribute("stroke", active[id] ? ROOM_COLORS[id] : "#334155");
+        r.setAttribute("class", active[id] ? "room animate-pulse" : "room");
+    });
+}
+
+// ===== Response timer =====
+let hazardStart = null, lastResolvedMs = null;
+function updateTimer() {
+    const hazard = hasCurrentHazard();
+    if (hazard && hazardStart === null) hazardStart = Date.now();
+    if (!hazard && hazardStart !== null) { lastResolvedMs = Date.now() - hazardStart; hazardStart = null; stats.times.push(lastResolvedMs); updateStats(); }
+    const el = document.getElementById("responseTimer");
+    const note = document.getElementById("responseNote");
+    if (!el) return;
+    if (hazardStart !== null) {
+        el.innerText = ((Date.now() - hazardStart) / 1000).toFixed(1) + " s";
+        el.className = "text-6xl font-black text-red-400 ltr-num";
+        note.innerText = "Hazard active - counting...";
+    } else if (lastResolvedMs !== null) {
+        el.innerText = (lastResolvedMs / 1000).toFixed(1) + " s";
+        el.className = "text-6xl font-black text-emerald-400 ltr-num";
+        note.innerText = "Last hazard resolved in this time";
+    }
+}
+setInterval(updateTimer, 200);
+
+// ===== Live charts =====
+const chartData = { gas: [], amp: [] };
+function drawChart(id, data, threshold, color, warn) {
+    const c = document.getElementById(id);
+    if (!c) return;
+    c.width = c.clientWidth || 400;
+    const ctx = c.getContext("2d"), w = c.width, hgt = c.height;
+    ctx.clearRect(0, 0, w, hgt);
+    const max = Math.max(threshold * 1.4, ...data);
+    const y = v => hgt - 8 - (v / max) * (hgt - 16);
+    ctx.strokeStyle = "#ef4444"; ctx.setLineDash([6, 4]); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(0, y(threshold)); ctx.lineTo(w, y(threshold)); ctx.stroke();
+    if (warn) { ctx.strokeStyle = "#f59e0b"; ctx.setLineDash([2, 4]); ctx.beginPath(); ctx.moveTo(0, y(warn)); ctx.lineTo(w, y(warn)); ctx.stroke(); }
+    ctx.setLineDash([]); ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.beginPath();
+    data.forEach((v, i) => { const x = data.length < 2 ? w : (i / 39) * w; i ? ctx.lineTo(x, y(v)) : ctx.moveTo(x, y(v)); });
+    ctx.stroke();
+}
+setInterval(() => {
+    chartData.gas.push(currentSystemState.sensors.gasPpm);
+    chartData.amp.push(Number(currentSystemState.sensors.currentAmp));
+    if (chartData.gas.length > 40) { chartData.gas.shift(); chartData.amp.shift(); }
+    drawChart("gasChart", chartData.gas, 400, "#fbbf24", 300);
+    drawChart("ampChart", chartData.amp, 5, "#facc15", 3);
+}, 1000);
+
+// ===== Auto demo =====
+let demoTimers = [];
+function stopDemo() { demoTimers.forEach(clearTimeout); demoTimers = []; }
+function runAutoDemo() {
+    if (isLiveMode) return;
+    stopDemo();
+    ["warn", "standby", "fire", "standby", "gas", "standby", "elec", "standby"].forEach((s, i) => {
+        demoTimers.push(setTimeout(() => simulateScenario(s), i * 7000));
+    });
+}
+
+// ===== Live / Simulation mode =====
+let isLiveMode = false;
+const MODE_CLS = {
+    sim: "text-xs font-bold px-3.5 py-2 rounded-full bg-slate-900 text-amber-300 border border-amber-500/40 hover:border-amber-400 transition",
+    live: "text-xs font-bold px-3.5 py-2 rounded-full bg-slate-900 text-emerald-400 border border-emerald-500/40 hover:border-emerald-400 transition"
+};
+function toggleMode() {
+    const btn = document.getElementById("modeBtn");
+    const drills = document.getElementById("drillButtons");
+    if (!isLiveMode) {
+        stopDemo();
+        simulateScenario("standby");
+        isLiveMode = true;
+        btn.innerText = "📡 Mode: LIVE";
+        btn.className = MODE_CLS.live;
+        drills.classList.add("opacity-40", "pointer-events-none");
+        document.getElementById("modeHint").classList.add("hidden");
+    } else {
+        isLiveMode = false;
+        btn.innerText = "🧪 Mode: SIMULATION";
+        btn.className = MODE_CLS.sim;
+        drills.classList.remove("opacity-40", "pointer-events-none");
+    }
+}
+
+// ===== Warning level (before danger) =====
+function applyWarnings() {
+    const { sensors, actuators } = currentSystemState;
+    if (sensors.gasPpm >= 300 && sensors.gasPpm < 400) {
+        document.getElementById("gasCard").className = "bg-amber-900/10 p-6 rounded-2xl border-2 border-amber-500/50 shadow-md transition-all";
+        const b = document.getElementById("gasBadge");
+        b.className = "bg-amber-500/20 text-amber-300 border border-amber-500/50 px-3 py-1 rounded-full text-xs font-bold";
+        b.innerText = "Warning";
+        document.getElementById("gasValue").className = "text-2xl font-black text-amber-300 ltr-num";
+    }
+    const a = Number(sensors.currentAmp);
+    if (!actuators.relayTripped && a >= 3 && a < 5) {
+        document.getElementById("elecCard").className = "bg-yellow-900/10 p-6 rounded-2xl border-2 border-yellow-500/50 shadow-md transition-all";
+        const b = document.getElementById("elecBadge");
+        b.className = "bg-yellow-500/20 text-yellow-300 border border-yellow-500/50 px-3 py-1 rounded-full text-xs font-bold";
+        b.innerText = "Warning";
+        document.getElementById("elecValue").className = "text-2xl font-black text-yellow-300 ltr-num";
+    }
+}
+
+// ===== Stats counters =====
+const stats = { fire: 0, gas: 0, elec: 0, times: [] };
+let prevFlags = { fire: false, gas: false, elec: false };
+function updateStats() {
+    const { sensors, actuators } = currentSystemState;
+    const f = sensors.flameDetected, g = sensors.gasPpm >= 400, e = actuators.relayTripped || sensors.currentAmp >= 5;
+    if (f && !prevFlags.fire) stats.fire++;
+    if (g && !prevFlags.gas) stats.gas++;
+    if (e && !prevFlags.elec) stats.elec++;
+    prevFlags = { fire: f, gas: g, elec: e };
+    const set = (id, v) => { const el = document.getElementById(id); if (el) el.innerText = v; };
+    set("stFire", stats.fire); set("stGas", stats.gas); set("stElec", stats.elec);
+    set("stTotal", stats.fire + stats.gas + stats.elec);
+    set("stAvg", stats.times.length ? (stats.times.reduce((x, y) => x + y, 0) / stats.times.length / 1000).toFixed(1) + " s" : "—");
+}
+
+// ===== CSV export =====
+const logData = [];
+function exportCsv() {
+    const rows = [["Time", "Zone", "Type", "Action", "Status"]].concat(
+        logData.slice().reverse().map(r => [r.time, r.zone, r.type, r.action, r.status]));
+    const csv = "\ufeff" + rows.map(r => r.map(c => '"' + String(c).replace(/"/g, '""') + '"').join(",")).join("\r\n");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    a.download = "safebot-log-" + new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-") + ".csv";
+    document.body.appendChild(a); a.click(); a.remove();
+}
+
+// ===== QR code =====
+function renderQR() {
+    const box = document.getElementById("qrBox");
+    const url = document.getElementById("qrUrl").value.trim();
+    box.innerHTML = "";
+    if (!url || typeof QRCode === "undefined") {
+        box.innerHTML = '<span class="text-xs text-slate-500 text-center">' + (url ? "QR unavailable" : "Paste your site link below") + "</span>";
+        return;
+    }
+    new QRCode(box, { text: url, width: 128, height: 128 });
+}
+
+// ===== Arabic / English =====
+let lang = "en";
+const EXACT = {
+    "Safe": "آمن", "Normal": "طبيعي", "Warning": "تحذير", "Standby": "استعداد", "Resolved": "تم الحل", "Power Cut": "قطع الكهرباء",
+    "OFF": "متوقف", "ACTIVE (ON)": "يعمل", "TRIPPED (CUT)": "مقطوع", "CLOSED (ON)": "متصل",
+    "NO FLAME": "لا يوجد لهب", "FLAME DETECTED": "تم رصد لهب", "Gas Leak!": "تسرب غاز!", "Fire Hazard!": "خطر حريق!", "Short Circuit!": "ماس كهربي!",
+    "STANDBY": "استعداد", "NAVIGATING": "تنقّل", "MITIGATING": "معالجة", "RESOLVED": "تم الحل",
+    "TIME": "الوقت", "ZONE": "المنطقة", "TYPE": "النوع", "ACTION": "الإجراء", "STATUS": "الحالة",
+    "GAS 💨": "الغاز 💨", "FIRE 🔥": "الحريق 🔥", "ELECTRICITY ⚡": "الكهرباء ⚡",
+    "FIRE DRILL": "تجربة حريق", "GAS DRILL": "تجربة غاز", "ELEC DRILL": "تجربة كهرباء", "⚠ WARNING DRILL": "⚠ تجربة تحذير",
+    "RESET / STANDBY": "إعادة ضبط", "▶ AUTO DEMO": "▶ عرض تلقائي",
+    "🔊 Sound: ON": "🔊 الصوت: يعمل", "🔇 Sound: Muted": "🔇 الصوت: مكتوم",
+    "🧪 Mode: SIMULATION": "🧪 الوضع: محاكاة", "📡 Mode: LIVE": "📡 الوضع: مباشر",
+    "Standby / Simulated": "استعداد / محاكاة", "ESP32 Online": "ESP32 متصل", "ESP32 Offline": "ESP32 غير متصل",
+    "clear history": "مسح السجل", "⬇ Export CSV": "⬇ تصدير CSV", "System Init": "بدء النظام"
+};
+const PARTIAL = [
+    ["Autonomous Safety & Firefighting Live Mirror", "مراقبة حية لنظام السلامة ومكافحة الحريق الذاتي"],
+    ["ESP32 data is arriving — switch to LIVE mode", "بيانات الـ ESP32 وصلت — حوّل للوضع المباشر"],
+    ["Last update: Waiting for data", "آخر تحديث: بانتظار البيانات"], ["Last update:", "آخر تحديث:"],
+    ["Gas Leakage Zone", "منطقة تسرب الغاز"], ["Gas Level (MQ-2)", "مستوى الغاز (MQ-2)"], ["Direct Fire Zone", "منطقة الحريق المباشر"],
+    ["Flame Sensor", "حساس اللهب"], ["Short Circuit Zone", "منطقة الماس الكهربي"], ["Electrical Load", "الحمل الكهربائي"],
+    ["Robot Live Status & Actuators", "حالة الروبوت والمشغلات"], ["CURRENT ROBOT STATE & ACTION", "حالة الروبوت الحالية والإجراء"],
+    ["Active Zone:", "المنطقة النشطة:"], ["Alerts & State History", "سجل التنبيهات والحالات"],
+    ["💧 Water Pump", "💧 مضخة المياه"], ["🌀 Exhaust Fan", "🌀 مروحة الشفط"], ["🔌 Power Relay", "🔌 ريلاي الطاقة"],
+    ["Live House Map", "خريطة البيت الحية"], ["Response Time", "زمن الاستجابة"], ["Track / Standby Hub", "المسار / محطة الاستعداد"],
+    ["Room 1 · Fire", "غرفة 1 · حريق"], ["Room 2 · Gas", "غرفة 2 · غاز"], ["Room 3 · Electric", "غرفة 3 · كهرباء"],
+    ["No active hazard", "لا يوجد خطر نشط"], ["Hazard active - counting...", "يوجد خطر - جارٍ العد..."], ["Last hazard resolved in this time", "زمن معالجة آخر خطر"],
+    ["Gas level (PPM)", "مستوى الغاز (PPM)"], ["Current (A)", "التيار (A)"], [" · warn ", " · تحذير "], [" · danger ", " · خطر "],
+    ["Total Alerts", "إجمالي التنبيهات"], ["Fire Alerts", "تنبيهات الحريق"], ["Gas Alerts", "تنبيهات الغاز"], ["Electric Alerts", "تنبيهات الكهرباء"], ["Avg Response", "متوسط الاستجابة"],
+    ["Open on your phone", "افتح على موبايلك"],
+    ["Scan to open this dashboard. The page must be hosted online (or on the same Wi-Fi) for phones to reach it.", "امسح الكود لفتح لوحة التحكم. لازم الصفحة تكون مرفوعة أونلاين (أو على نفس الواي فاي) عشان الموبايلات توصلها."],
+    ["QR unavailable", "الكود غير متاح"], ["Paste your site link below", "ألصق رابط موقعك بالأسفل"],
+    ["STANDBY POSITION — Monitoring smart home sensors", "وضع الاستعداد — مراقبة حساسات المنزل الذكي"],
+    ["NAVIGATING TO ", "التوجه إلى "], [" — Robot moving along track", " — الروبوت يتحرك على المسار"],
+    ["MITIGATING AT ", "المعالجة في "], [" — Activating safety countermeasure", " — تفعيل إجراء السلامة"],
+    ["RESOLVED AT ", "تمت المعالجة في "], [" — Returning to standby position", " — العودة لوضع الاستعداد"],
+    ["STANDBY_HUB", "محطة الاستعداد"], ["FIRE_ZONE", "منطقة الحريق"], ["SHORT_CIRCUIT_ZONE", "منطقة الماس"], ["GAS_ZONE", "منطقة الغاز"],
+    ["🔥 Direct Fire", "🔥 حريق مباشر"], ["💨 Gas Leak", "💨 تسرب غاز"], ["⚡ Short Circuit", "⚡ ماس كهربي"], ["✅ Resolved", "✅ تم الحل"],
+    ["Monitoring smart home environment", "مراقبة بيئة المنزل الذكي"], ["Robot stationed at central hub", "الروبوت متمركز في المحور المركزي"],
+    ["Water pump active extinguishing fire", "مضخة المياه تعمل لإخماد الحريق"], ["Moving to fire zone", "التحرك إلى منطقة الحريق"],
+    ["Exhaust fan active dispersing gas", "مروحة الشفط تعمل لتفريغ الغاز"], ["Moving to gas zone", "التحرك إلى منطقة الغاز"],
+    ["Power cut off via Relay Module", "تم قطع الكهرباء عبر الريلاي"], ["High current detected", "تم رصد تيار مرتفع"],
+    ["Hazard cleared; returning to standby", "زال الخطر؛ العودة للاستعداد"]
+].sort((a, b) => b[0].length - a[0].length);
+
+function trText(en) {
+    const core = en.trim();
+    if (EXACT[core]) return en.replace(core, EXACT[core]);
+    let s = en;
+    for (const [a, b] of PARTIAL) if (s.includes(a)) s = s.split(a).join(b);
+    return s;
+}
+let trObserver = null, trPending = false;
+function translateDom() {
+    if (trObserver) trObserver.disconnect();
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    while (walker.nextNode()) {
+        const n = walker.currentNode;
+        const tag = n.parentElement && n.parentElement.tagName;
+        if (tag === "SCRIPT" || tag === "STYLE" || !n.nodeValue.trim()) continue;
+        nodes.push(n);
+    }
+    nodes.forEach(n => {
+        if (n.__en === undefined) n.__en = n.nodeValue;
+        const target = lang === "ar" ? trText(n.__en) : n.__en;
+        if (n.nodeValue !== target) n.nodeValue = target;
+    });
+    if (trObserver) trObserver.observe(document.body, { childList: true, subtree: true, characterData: true });
+}
+function toggleLang() {
+    lang = lang === "en" ? "ar" : "en";
+    document.documentElement.lang = lang;
+    document.getElementById("langBtn").innerText = lang === "ar" ? "🌐 English" : "🌐 العربية";
+    translateDom();
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+    const qrInput = document.getElementById("qrUrl");
+    if (location.protocol.startsWith("http")) qrInput.value = location.href;
+    qrInput.addEventListener("input", renderQR);
+    renderQR();
+    trObserver = new MutationObserver(() => {
+        if (lang !== "ar" || trPending) return;
+        trPending = true;
+        requestAnimationFrame(() => { trPending = false; translateDom(); });
+    });
+    trObserver.observe(document.body, { childList: true, subtree: true, characterData: true });
+    updateStats();
+});
+</script>
+</body>
+</html>
